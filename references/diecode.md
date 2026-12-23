@@ -5,6 +5,8 @@ Mavka does not store text as Unicode. Source files are transcoded into **Діє�
 interpreter converts back to UTF-8 when it prints, so this is invisible until you
 either put an unsupported character in the source or need to produce raw bytes.
 
+Since 1.1.0 a character outside the set is stored as an escape. 1.0.3 rejects it.
+
 ## What the set contains
 
 | Codes | Characters |
@@ -20,17 +22,28 @@ either put an unsupported character in the source or need to produce raw bytes.
 | 126 | пропуск (32) |
 | 127 | міжряд (10) |
 
-**Not in the set:** every Latin letter, `«` `»` `—` `’` `…` `№`, tab (9) and CR (13).
+**Not in the set:** every Latin letter, `«` `»` `—` `’` `…` `№`, and tab (9).
 
-## Consequences
+## Characters outside the set (1.1.0 and newer)
 
-- A Latin letter anywhere — comment, string, identifier — kills the file with
-  `Не вдалося перекодувати файл в код мавки` and no line number. Use
-  `scripts/check_charset.py` to locate it.
-- Escape sequences do not exist, because `\n`, `\r`, `\t` all need Latin letters.
-  A `Текст` is therefore always a single line with no control characters.
-- Anything that must go on the wire in ASCII — HTTP request lines and headers,
-  Latin JSON keys, base64 — has to be built as numbers.
+Such a character takes **six** codes: `1`, `94`, then four base-64 digits of its Unicode
+number, each plus 32. Latin `a` (97 = 1·64 + 33) is `1 94 32 32 33 65`.
+
+- `"OK".довжина` is 12. Slicing, indexing and `Список(текст)` cut through the middle of a
+  character. Compare whole texts with `==`, and keep a text in pieces if you must count it.
+- Only ASCII survives. For any other character 1.2.1 stores just the first UTF-8 byte, so
+  `"«"` prints as `Â`. In comments that is harmless. Emoji make the whole file unreadable.
+- Identifiers and keywords still allow only Дієкод: `abc = 5` fails.
+
+On 1.0.3 every such character, even in a comment, fails the file with
+`Не вдалося перекодувати файл в код мавки` and no line number.
+
+There are no escape sequences on any release. A line break or a quote goes into a
+`"""..."""` text. JSON on 1.2.1 can therefore be written directly:
+
+```
+друк("""{"city": "%(місто)", "temperature": %(градуси)}""")
+```
 
 ## Producing bytes
 
@@ -53,30 +66,19 @@ Generate the lookup module once:
 python3 scripts/generate_diecode_table.py > дієкод.м
 ```
 
-It writes a module exporting `ЮНІКОД` — a 128-entry list where index *n* holds the
-UTF-8 bytes of the character with Дієкод code *n*. Then:
+The module exports `з_тексту(значення)`, which returns a list of UTF-8 bytes. It handles the
+escapes above and runs on both releases:
 
 ```
-взяти модуль .дієкод [ЮНІКОД]
-
-дія з_тексту(значення)
-  вихід = []
-  перебрати Дані(Текст(значення)) як код
-    перебрати ЮНІКОД[код] як б
-      вихід.додати(б)
-    кінець
-  кінець
-  вернути вихід
-кінець
+взяти модуль .дієкод [з_тексту]
+байти = Дані(з_тексту("Львів"))
 ```
 
-`Текст(значення)` first means the same дія also renders numbers, so
-`з_тексту(3.14)` yields the bytes `51 46 49 52`.
+It also renders numbers: `з_тексту(3.14)` yields the bytes `51 46 49 52`.
 
-### ASCII fragments
+### ASCII fragments on 1.0.3
 
-Write them as commented byte lists — the comment carries the meaning that the
-source cannot:
+The source cannot hold them, so write commented byte lists:
 
 ```
 ;; початок рядка стану: назва протоколу, його версія і пропуск

@@ -1,31 +1,38 @@
 # Standard library
 
-Version 1.0.3 ships exactly four modules. There is **no** HTTP client, no TLS, no
-JSON, no date/time and no regular expressions — if a task needs any of those, they
-have to be written by hand or the task has to be re-scoped. Import with `взяти біб`.
+There is **no** HTTP client, no TLS, no JSON, no date/time and no regular expressions. If a
+task needs any of those, write them by hand or re-scope the task.
 
-```
-взяти біб мат
-друк(мат.підлога(5 / 2))   ;; 2
-```
+| | 1.0.3 | 1.2.1 |
+| --- | --- | --- |
+| `мат`, `аввід` | `взяти біб мат`, `взяти біб аввід` | global, no import |
+| `афс`, `інет` | `взяти біб …` | in БібМ, not usable in its 0.0.1 release (see `versions.md`) |
 
 ## мат
 
-`абс` `акос` `асин` `атан` `експ` `кор2` `кос` `син` `тан` `округлити` `підлога` `стеля`
+Functions: `абс` `акос` `асин` `атан` `експ` `кор2` `кос` `син` `тан` `округлити` `підлога`
+`стеля`. Constants on 1.2.1: `ПІ` `Е` `ЛОГ10` `ЛОГ2` `ЛОГ2Е` `ЛОГ10Е` `КОРІНЬ1_2` `КОРІНЬ2`.
 
-`мат.підлога` is the answer to integer division, since `//` raises
-`Операція отримання неповної частки ділення не підтримується`.
+`мат.підлога(а / б)` is integer division, since `//` is not supported.
 
-## афс — файлова система
+## афс — файлова система (1.0.3)
 
 `прочитати(шлях)` · `записати(шлях, вміст)` · `дописати(шлях, вміст)` ·
 `видалити(шлях)` · `створити_папку(шлях)`
 
 ## аввід — ввід
 
-`запитати(підказка)` — read a line from the user.
+`запитати(повідомлення, відклик)` prints the message, reads a line and passes it to `відклик`.
+It is asynchronous: code after the call runs **before** the answer arrives, so put
+everything that depends on the answer inside the callback.
 
-## інет — мережа (експериментально)
+```
+аввід.запитати("Імʼя? ", дія(імʼя)
+  друк("Привіт, %(імʼя)!")
+кінець)
+```
+
+## інет — мережа (1.0.3, експериментально)
 
 Raw TCP only. Both ends take an address, a port, a `формат` of either `Дані` (raw
 bytes) or `Текст`, and a set of handlers.
@@ -56,8 +63,8 @@ FIN; `знищити()`. `Слуга` has `зупинити(закрити_пі�
 
 ## HTTP over `біб інет`
 
-Because Дієкод has no Latin letters, the status line and headers cannot be written
-as texts — they are byte lists. This server answers every request with a JSON body:
+On 1.0.3 the source cannot contain Latin letters, so the status line and headers are byte
+lists. This server answers every request with a JSON body:
 
 ```
 взяти біб інет

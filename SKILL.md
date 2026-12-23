@@ -1,12 +1,22 @@
 ---
 name: mavka
-description: Write, run and debug programs in Mavka (Мавка) — the Ukrainian-language programming language whose source files end in .м and run under the `мавка` interpreter. Covers its syntax, its Дієкод character encoding (which forbids Latin letters in source), its standard library (мат, афс, аввід, інет), and a catalogue of interpreter traps whose error messages point nowhere useful. Use this skill whenever a task touches a .м file, the `мавка` CLI, `біб інет`, Дієкод, or a request to write code "мовою Мавка" / "українською мовою програмування" — including porting existing code to Mavka and diagnosing errors like "Не вдалося перекодувати файл в код мавки" or "Не вдалось розібрати на сполуки".
+description: Write, run and debug programs in Mavka (Мавка) — the Ukrainian-language programming language whose source files end in .м and run under the `мавка` interpreter. Covers its syntax, the Дієкод character encoding, differences between releases 1.0.3 and 1.2.1, the standard library (мат, аввід, БібМ with афс and інет), and a tested catalogue of interpreter traps, including ones that crash or loop without an error message. Use this skill whenever a task touches a .м file, the `мавка` CLI, `біб інет`, Дієкод, or a request to write code "мовою Мавка" / "українською мовою програмування" — including porting existing code to Mavka and diagnosing errors like "Не вдалося перекодувати файл в код мавки" or "Не вдалось розібрати на сполуки".
 ---
 
 # Mavka (Мавка)
 
 Mavka is a dynamic language written entirely in Ukrainian. Everything — keywords,
-identifiers, the standard library — is Cyrillic. Version 1.0.3 is the current release.
+identifiers, the standard library — is Cyrillic. The current release is 1.2.1; many
+machines still have 1.0.3, and the two differ in ways that decide how to write a program.
+
+**First, find out which one is installed:**
+
+```bash
+мавка </dev/null | head -1      # Розмова Мавки 1.2.1
+```
+
+Rules below are for 1.2.1 unless they say otherwise. `references/versions.md` has the
+comparison, installation, and what to do when a program needs files or sockets.
 
 ```bash
 мавка програма.м          # виконати файл
@@ -18,32 +28,27 @@ the user's interactive shell, but a non-interactive shell does not read `~/.zshr
 so prefix commands with `export PATH="$HOME/.mavka/bin:$PATH"` when running from a
 script or tool.
 
-## The two rules that cause most failures
+## Three rules that prevent most failures
 
-**1. Source may contain only characters that exist in Дієкод.** Mavka does not
-store text as Unicode; it transcodes source into its own 128-character set. That set
-has Ukrainian letters, digits and common punctuation — but **no Latin letters at
-all**, and no `«»`, `—`, `’`, `…`, tab or CR. A single stray Latin letter (even
-inside a comment or a string) fails the whole file with:
+**1. At most one loop per дія.** Put an inner loop into its own дія and call it. A loop
+written directly inside another loop can crash the interpreter, restart the program or
+never end, because of a memory bug. It may also work by luck, so a passing run proves
+nothing. In our tests every program with the inner loop moved out worked on both releases.
 
-```
-Не вдалося перекодувати файл в код мавки.
-```
+**2. Never write `вернути` inside `перебрати`.** Store the value, `перервати`, and return it
+after the loop. `вернути` inside `поки` is fine.
 
-There is no line number. Run the bundled checker before running anything:
+**3. Watch the characters.** Identifiers may use only Ukrainian letters, digits and `_`.
+Latin is allowed in texts, comments and file names (1.0.3: nowhere). In texts avoid
+characters outside both ASCII and Дієкод, such as `«» — № €`: 1.2.1 silently turns them into
+others. Emoji anywhere make the file unreadable. There are no escape sequences: for a line
+break or a quote inside a text use `"""..."""`. No tabs in code.
+
+Run the bundled checker before running a program. It looks for all three:
 
 ```bash
-python3 scripts/check_charset.py програма.м
+python3 scripts/check.py програма.м          # --old for 1.0.3
 ```
-
-Two consequences worth internalising: escape sequences like `\n` are impossible
-(they need Latin `n`), and any protocol that requires ASCII — HTTP, JSON keys in
-Latin, base64 — must be emitted as numeric byte values. See
-`references/diecode.md` for the table and the recipes.
-
-**2. The file name must not contain Latin letters.** `сортування.м` runs;
-`sort.м` fails with `Неможливо виконати файл`. Digits, `_` and any extension are
-fine (`тест1.м`, `тест.мавка` both work). Directory names may contain Latin.
 
 ## Syntax in one page
 
@@ -101,7 +106,8 @@ fine (`тест1.м`, `тест.мавка` both work). Directory names may cont
 ```
 
 Operators: `+ - * / %`, `== != < <= > >=`, `і`, `або`, `не`, `+=`.
-Values: `дійсне` / `недійсне` (true / false and null in one).
+Values: `дійсне` / `недійсне` (true / false and null in one). Zero and `""` are truthy.
+Conditional value: `х = 5 якщо умова інакше 6`.
 
 **Модулі.** A file is a module, but only names explicitly given with `дати` are
 visible to importers:
@@ -114,7 +120,7 @@ visible to importers:
 ```
 взяти модуль .байти            ;; байти.позиція(...)
 взяти модуль .байти [позиція]  ;; позиція(...)
-взяти біб мат                  ;; стандартна бібліотека
+друк(мат.кор2(16))             ;; мат і аввід уже доступні; у 1.0.3: взяти біб мат
 ```
 
 ## Traps
@@ -124,14 +130,19 @@ cause, so recognising the shape of the mistake matters more than reading the err
 
 | Trap | Symptom | What to do instead |
 | --- | --- | --- |
-| `вернути` inside `перебрати` | the call returns nothing; caller reports `Діяча "х" не призначено` on the *next* line | assign to a variable, `перервати`, and `вернути` after the loop. `вернути` inside `поки` is fine. |
-| expression inside `[]` | `Не вдалось розібрати на сполуки` on the enclosing statement | wrap it: `сп[(к + 1)]`, or compute the index into a variable first |
-| `х = недійсне` | later reads say `Діяча "х" не призначено` | assigning `недійсне` *unbinds* the name. Use `""`, `[]` or `-1` as a "not found" marker |
-| forgetting `дати` | imported name is silently `недійсне` | export every public name; there is no error for importing something that does not exist |
-| `//` (ділення націло) | `Операція ... не підтримується` | `мат.підлога(а / б)` |
-| `а + 1` where `а` is text | `Додати можна лише числа або тексти` | `+` never mixes types; use `"%(а)%(б)"` or `Число(а)` / `Текст(а)` |
-| Latin letter anywhere in source | `Не вдалося перекодувати файл в код мавки` (no line) | run `scripts/check_charset.py` |
-| literal newline inside `"..."` | `Не вдалось розібрати на знаки` | texts are single-line; build multi-line output from byte values or several `друк` calls |
+| `вернути` inside `перебрати` | `Діяча "х" не призначено` where the result is assigned, or `Неможливо здійснити …` | assign, `перервати`, `вернути` after the loop |
+| loop directly inside a loop | crash with no message, endless output, or `Накопичувач значень заповнено!` | inner loop in its own дія |
+| arithmetic inside `[]` | `Не вдалось розібрати на сполуки` | `сп[(к + 1)]` |
+| parentheses inside `%(...)` | `Не вдалось розібрати на сполуки` | compute into a name first; `%(н + 1)` and `%(сп[0])` are fine |
+| `к = к + 1` in a дія where `к` is outer | no error, the outer `к` stays the same | return the new value, or change the contents of a list or dictionary: `стан["к"] += 1` |
+| recursion deeper than about 300 calls | `Накопичувач значень заповнено!` | a loop with your own list as a stack |
+| reserved word as a name (`більше`, `менше`, `рівно`, `як`, `структура`, `чекати`, `передати`, `власна`, `тривала`, `модуль`) | `Не вдалось розібрати на сполуки` | choose another name |
+| forgetting `дати` | the imported name is silently `недійсне` | export every public name |
+| `//` | the operation is not supported | `мат.підлога(а / б)` |
+| text `+` number | `Додати до тексту можна лише текст` | `"%(а)%(б)"`, `Число(а)` or `Текст(а)` |
+| `текст[0]` | a number, not a character | `текст.зріз(0, 1)` |
+| `довжина` of a text with Latin | counts 6 for each Latin letter (1.2.1) | see `references/diecode.md` |
+| `взяти біб мат` on 1.2.1 | `Не вдалось взяти біб.` | delete the line, `мат` is global |
 
 `Не вдалось розібрати на сполуки` means "could not parse". It is reported against
 the outermost statement, so when it points at a `поки` or a `дія`, the real defect
@@ -139,8 +150,8 @@ is usually somewhere in the body.
 
 ## How to work in Mavka effectively
 
-Mavka's diagnostics are thin, and its 1.0.3 runtime has sharp edges that no amount
-of reading the docs reveals. The fastest loop is empirical: before writing a
+Mavka's diagnostics are thin, and its runtime has sharp edges that no amount of
+reading the docs reveals. The fastest loop is empirical: before writing a
 hundred-line program, confirm each unfamiliar construct in a three-line file and run
 it. That habit turns a baffling `Не вдалось розібрати на сполуки` at the end into a
 five-second answer in the middle.
@@ -158,12 +169,15 @@ types.
 
 Read these when the task actually needs them — they are long.
 
-- `references/diecode.md` — the Дієкод character set, why ASCII output needs byte
-  lists, and worked recipes for emitting UTF-8 and ASCII bytes. Read this before
-  writing anything that talks a network protocol or produces JSON.
-- `references/stdlib.md` — the four library modules (`мат`, `афс`, `аввід`, `інет`)
-  with signatures, plus a complete minimal HTTP server over `біб інет`.
-- `references/syntax.md` — the fuller syntax reference: built-in classes and their
-  methods (`Текст`, `Список`, `Словник`, `Дані`, `Число`), module forms, packages.
+- `references/versions.md` — 1.0.3 against 1.2.1, code that runs on both, БібМ, installing.
+- `references/diecode.md` — the character set, how other characters are stored, and how to
+  get UTF-8 bytes. Read it before slicing text with Latin in it or producing raw bytes.
+- `references/stdlib.md` — `мат`, `аввід`, `афс`, `інет`, and a minimal HTTP server (1.0.3).
+- `references/syntax.md` — built-in classes and their methods, modules, packages.
+- `приклади/` — ten tested programs that follow every rule above. Good starting points.
+- `docs/вади.md` — known interpreter bugs with minimal programs, for reporting upstream.
+
+`python3 scripts/test_skill.py` checks these claims against the installed interpreter. Run it
+when the release is newer than 1.2.1, since some traps may be gone.
 
 Official documentation: <https://мавка.укр/документація/index.html>
